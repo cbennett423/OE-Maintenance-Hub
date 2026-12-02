@@ -24,7 +24,7 @@ import { useEquipment } from '../hooks/useEquipment'
 import { useWorkOrders } from '../hooks/useWorkOrders'
 import { useRentals } from '../hooks/useRentals'
 import { useInventory } from '../hooks/useInventory'
-import { computeServiceStatus, intervalLabelFor, nextIntervalMark, WARNING_THRESHOLD } from '../lib/serviceLogic'
+import { computeServiceStatus, WARNING_THRESHOLD } from '../lib/serviceLogic'
 
 export default function Dashboard() {
   const { equipment, loading: eqLoading } = useEquipment()
@@ -85,13 +85,18 @@ export default function Dashboard() {
   const upcomingService = useMemo(() => {
     return equipment
       .map((u) => {
-        // Every service lands on a 250 mark; which interval it is depends on
-        // the largest interval that divides that mark (2000 > 1000 > 500 > 250).
-        const hours = Math.max(0, Math.floor(Number(u.hours) || 0))
-        const nextAt = nextIntervalMark(hours)
-        const nearest = { label: intervalLabelFor(nextAt), nextAt, hoursRemaining: nextAt - hours }
-        return { unit: u, nearest }
+        // Use the same service-cycle logic as the badges so the list honors
+        // services already marked done (e.g. 500HR done early at 490 hrs) and
+        // forced interval overrides. Overdue / custom-override units are
+        // already in Service Alerts, so only open, not-yet-reached marks count.
+        const s = computeServiceStatus(u)
+        if (!['none', 'due', 'kit'].includes(s.status)) return null
+        if (s.hoursToNext == null || s.hoursToNext <= 0 || !s.intervalLabel) return null
+        const hoursRemaining = Math.round(s.hoursToNext)
+        const nextAt = Math.round((Number(u.hours) || 0) + s.hoursToNext)
+        return { unit: u, nearest: { label: s.intervalLabel, nextAt, hoursRemaining } }
       })
+      .filter(Boolean)
       .filter(({ nearest }) => nearest.hoursRemaining <= 200) // ~5 weeks at 40hrs/wk
       .sort((a, b) => a.nearest.hoursRemaining - b.nearest.hoursRemaining)
       .slice(0, 8)
