@@ -168,13 +168,13 @@ function RentalReportModal({ isOpen, onClose, rentals }) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
 
-  function handleGenerate(format) {
+  async function handleGenerate(format) {
     setGenerating(format)
     try {
       const start = new Date(startDate + 'T00:00:00')
       const end = new Date(endDate + 'T23:59:59')
       if (format === 'xlsx') {
-        generateRentalSpreadsheet(rentals, start, end)
+        await generateRentalSpreadsheet(rentals, start, end)
       } else {
         generateRentalReport(rentals, start, end)
       }

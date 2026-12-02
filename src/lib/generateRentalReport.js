@@ -1,6 +1,5 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import * as XLSX from 'xlsx'
 
 const CAT_YELLOW = [255, 205, 17]
 const BLACK = [26, 26, 26]
@@ -141,77 +140,190 @@ export function generateRentalReport(allRentals, startDate, endDate) {
 }
 
 /**
- * Generate a Rental History Excel workbook for the same date range / filter
- * logic as the PDF. Date columns are written as real Excel dates so they sort
- * and filter correctly; unparseable values fall back to the original text.
+ * Generate a Rental History Excel workbook styled to match the PDF report:
+ * same header block, yellow rule, dark section bar, columns, alternating rows,
+ * green returned dates, and footer. All cells wrap text. Same date-range
+ * filter as the PDF.
  *
- * @returns {number} count of rentals exported
+ * exceljs is loaded on demand so it isn't part of the initial app bundle.
+ *
+ * @returns {Promise<number>} count of rentals exported
  */
-export function generateRentalSpreadsheet(allRentals, startDate, endDate) {
+export async function generateRentalSpreadsheet(allRentals, startDate, endDate) {
+  const { default: ExcelJS } = await import('exceljs')
+
   const filtered = filterRentalsByDateRange(allRentals, startDate, endDate)
+  const today = new Date()
+  const dateStr = formatDate(today)
+  const rangeStr = `${formatDate(startDate)} — ${formatDate(endDate)}`
 
-  const header = [
-    'Equipment',
-    'Vendor',
-    'Agreement #',
-    'ID #',
-    'Job',
-    'Date Out',
-    'Billed Thru',
-    'Date Returned',
-    'Status',
-    'Authorized By',
-    'Duration',
-    'Notes',
+  const argb = (rgb) => 'FF' + rgb.map((n) => n.toString(16).padStart(2, '0')).join('').toUpperCase()
+  const FONT = 'Arial'
+  const fill = (rgb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: argb(rgb) } })
+  const gridBorder = { style: 'thin', color: { argb: argb([220, 220, 220]) } }
+  const cellBorder = { top: gridBorder, left: gridBorder, bottom: gridBorder, right: gridBorder }
+
+  const columns = [
+    { header: 'EQUIPMENT', width: 28 },
+    { header: 'VENDOR', width: 18 },
+    { header: 'AGR #', width: 12 },
+    { header: 'ID #', width: 10 },
+    { header: 'JOB', width: 14 },
+    { header: 'DATE OUT', width: 11 },
+    { header: 'RETURNED', width: 11 },
+    { header: 'AUTH', width: 12 },
+    { header: 'DURATION', width: 11 },
+    { header: 'NOTES', width: 42 },
   ]
+  const lastCol = columns.length
+  const DATE_COLS = [6, 7]
+  const RETURNED_COL = 7
+  const NOTES_COL = 10
 
-  const rows = filtered.map((r) => [
-    r.equipment || '',
-    r.vendor || '',
-    r.agreement_num || '',
-    r.id_num || '',
-    r.job || '',
-    toCellDate(r.date_out),
-    toCellDate(r.billed_thru),
-    toCellDate(r.date_returned),
-    r.date_returned ? 'Returned' : 'Active',
-    r.authorized_by || '',
-    r.duration || '',
-    r.notes || '',
-  ])
+  const wb = new ExcelJS.Workbook()
+  wb.creator = 'OE Maintenance Hub'
+  wb.created = today
 
-  const ws = XLSX.utils.aoa_to_sheet([header, ...rows], { cellDates: true, dateNF: 'm/d/yyyy' })
+  const HEADER_ROW = 6
+  const ws = wb.addWorksheet('Rental History', {
+    views: [{ state: 'frozen', ySplit: HEADER_ROW, showGridLines: false }],
+    pageSetup: {
+      paperSize: 1, // Letter
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      horizontalCentered: true,
+      printTitlesRow: `${HEADER_ROW}:${HEADER_ROW}`,
+      margins: { left: 0.6, right: 0.6, top: 0.5, bottom: 0.75, header: 0.3, footer: 0.3 },
+    },
+    headerFooter: {
+      oddFooter:
+        `&C&"Arial"&7&K969696OE Construction Corp \u00B7 Confidential Rental History \u00B7 Generated ${dateStr}` +
+        '&R&"Arial"&7&K969696Page &P of &N',
+    },
+  })
+  ws.columns = columns.map((c) => ({ width: c.width }))
 
-  ws['!cols'] = [
-    { wch: 30 }, // Equipment
-    { wch: 22 }, // Vendor
-    { wch: 14 }, // Agreement #
-    { wch: 12 }, // ID #
-    { wch: 18 }, // Job
-    { wch: 12 }, // Date Out
-    { wch: 12 }, // Billed Thru
-    { wch: 13 }, // Date Returned
-    { wch: 10 }, // Status
-    { wch: 16 }, // Authorized By
-    { wch: 12 }, // Duration
-    { wch: 50 }, // Notes
-  ]
-  if (rows.length > 0) {
-    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: header.length - 1 } }) }
+  // ── Header block (rows 1-2) ───────────────────────────
+  ws.mergeCells(1, 1, 2, 5)
+  const title = ws.getCell(1, 1)
+  title.value = 'OE Construction Corp'
+  title.font = { name: FONT, size: 20, bold: true, color: { argb: argb(BLACK) } }
+  title.alignment = { vertical: 'middle', horizontal: 'left' }
+
+  ws.mergeCells(1, 6, 1, lastCol)
+  const subtitle = ws.getCell(1, 6)
+  subtitle.value = 'Rental History Report'
+  subtitle.font = { name: FONT, size: 10, color: { argb: argb([100, 100, 100]) } }
+  subtitle.alignment = { vertical: 'bottom', horizontal: 'right' }
+
+  ws.mergeCells(2, 6, 2, lastCol)
+  const range = ws.getCell(2, 6)
+  range.value = rangeStr
+  range.font = { name: FONT, size: 11, bold: true, color: { argb: argb(BLACK) } }
+  range.alignment = { vertical: 'top', horizontal: 'right' }
+  ws.getRow(1).height = 18
+  ws.getRow(2).height = 18
+
+  // ── Yellow rule (row 3) + spacer (row 4) ──────────────
+  ws.getRow(3).height = 5
+  for (let c = 1; c <= lastCol; c++) ws.getCell(3, c).fill = fill(CAT_YELLOW)
+  ws.getRow(4).height = 8
+
+  // ── Section bar (row 5) ───────────────────────────────
+  ws.mergeCells(5, 1, 5, lastCol)
+  const bar = ws.getCell(5, 1)
+  bar.value = `RENTAL HISTORY — ${filtered.length} RENTAL${filtered.length !== 1 ? 'S' : ''}`
+  bar.font = { name: FONT, size: 9, bold: true, color: { argb: argb(WHITE) } }
+  bar.fill = fill(DARK_GRAY)
+  bar.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 }
+  ws.getRow(5).height = 20
+
+  // ── Column headers (row 6) ────────────────────────────
+  const headRow = ws.getRow(HEADER_ROW)
+  columns.forEach((c, i) => {
+    const cell = headRow.getCell(i + 1)
+    cell.value = c.header
+    cell.font = { name: FONT, size: 8, bold: true, color: { argb: argb([80, 80, 80]) } }
+    cell.alignment = { vertical: 'bottom', horizontal: 'left', wrapText: true }
+    cell.border = { bottom: gridBorder }
+  })
+  headRow.height = 18
+
+  // ── Data rows ─────────────────────────────────────────
+  if (filtered.length === 0) {
+    const r = HEADER_ROW + 1
+    ws.mergeCells(r, 1, r, lastCol)
+    const empty = ws.getCell(r, 1)
+    empty.value = 'No rentals in the selected date range.'
+    empty.font = { name: FONT, size: 10, italic: true, color: { argb: argb([150, 150, 150]) } }
+    empty.alignment = { horizontal: 'center', vertical: 'middle' }
+    ws.getRow(r).height = 30
+  } else {
+    filtered.forEach((r, idx) => {
+      const row = ws.getRow(HEADER_ROW + 1 + idx)
+      row.values = [
+        r.equipment || '',
+        r.vendor || '',
+        r.agreement_num || '',
+        r.id_num || '',
+        r.job || '',
+        toCellDate(r.date_out),
+        toCellDate(r.date_returned || r.billed_thru) || '—',
+        r.authorized_by || '',
+        r.duration || '',
+        r.notes || '',
+      ]
+      const striped = idx % 2 === 1
+      for (let c = 1; c <= lastCol; c++) {
+        const cell = row.getCell(c)
+        cell.font = {
+          name: FONT,
+          size: c === NOTES_COL ? 8 : 9,
+          bold: c === 1,
+          color: { argb: argb([40, 40, 40]) },
+        }
+        cell.alignment = { vertical: 'top', horizontal: 'left', wrapText: true }
+        cell.border = cellBorder
+        if (striped) cell.fill = fill(ROW_GRAY)
+        if (DATE_COLS.includes(c) && cell.value instanceof Date) cell.numFmt = 'm/d/yyyy'
+      }
+      if (r.date_returned) {
+        const ret = row.getCell(RETURNED_COL)
+        ret.font = { name: FONT, size: 9, bold: true, color: { argb: argb([46, 125, 50]) } }
+      }
+    })
+    ws.autoFilter = {
+      from: { row: HEADER_ROW, column: 1 },
+      to: { row: HEADER_ROW + filtered.length, column: lastCol },
+    }
   }
 
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Rental History')
-
   const filename = `OE_Rental_History_${formatFilenameDate(startDate)}_to_${formatFilenameDate(endDate)}.xlsx`
-  XLSX.writeFile(wb, filename)
+  const buffer = await wb.xlsx.writeBuffer()
+  downloadBlob(
+    new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    filename
+  )
 
-  return rows.length
+  return filtered.length
 }
 
 function toCellDate(str) {
   if (!str) return ''
   return parseRentalDate(str) || str
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // ── Helpers ────────────────────────────────────────────
