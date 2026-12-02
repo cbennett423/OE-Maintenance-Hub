@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Search, Plus, Download, FileText } from 'lucide-react'
+import { Search, Plus, Download, FileText, FileSpreadsheet } from 'lucide-react'
 import PageHeader from '../components/layout/PageHeader'
 import EditRentalModal from '../components/rentals/EditRentalModal'
 import Modal from '../components/ui/Modal'
 import { useRentals } from '../hooks/useRentals'
-import { generateRentalReport } from '../lib/generateRentalReport'
+import { generateRentalReport, generateRentalSpreadsheet } from '../lib/generateRentalReport'
 
 export default function Rentals() {
   const { rentals, loading, error, updateRental, createRental, deleteRental } = useRentals()
@@ -168,12 +168,16 @@ function RentalReportModal({ isOpen, onClose, rentals }) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
 
-  function handleGenerate() {
-    setGenerating(true)
+  function handleGenerate(format) {
+    setGenerating(format)
     try {
       const start = new Date(startDate + 'T00:00:00')
       const end = new Date(endDate + 'T23:59:59')
-      generateRentalReport(rentals, start, end)
+      if (format === 'xlsx') {
+        generateRentalSpreadsheet(rentals, start, end)
+      } else {
+        generateRentalReport(rentals, start, end)
+      }
       setTimeout(() => {
         setGenerating(false)
         onClose()
@@ -206,12 +210,20 @@ function RentalReportModal({ isOpen, onClose, rentals }) {
             Cancel
           </button>
           <button
-            onClick={handleGenerate}
-            disabled={generating || !startDate || !endDate}
+            onClick={() => handleGenerate('xlsx')}
+            disabled={!!generating || !startDate || !endDate}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-display font-bold uppercase tracking-wider border border-cat-yellow text-cat-yellow rounded hover:bg-cat-yellow/10 transition-colors disabled:opacity-50"
+          >
+            <FileSpreadsheet size={13} />
+            {generating === 'xlsx' ? 'Generating…' : 'Export Excel'}
+          </button>
+          <button
+            onClick={() => handleGenerate('pdf')}
+            disabled={!!generating || !startDate || !endDate}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-display font-bold uppercase tracking-wider bg-cat-yellow text-black rounded hover:bg-cat-yellow-hover transition-colors disabled:opacity-50"
           >
             <Download size={13} />
-            {generating ? 'Generating…' : 'Generate PDF'}
+            {generating === 'pdf' ? 'Generating…' : 'Export PDF'}
           </button>
         </>
       }

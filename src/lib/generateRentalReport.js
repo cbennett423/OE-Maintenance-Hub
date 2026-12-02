@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import * as XLSX from 'xlsx'
 
 const CAT_YELLOW = [255, 205, 17]
 const BLACK = [26, 26, 26]
@@ -137,6 +138,80 @@ export function generateRentalReport(allRentals, startDate, endDate) {
 
   const filename = `OE_Rental_History_${formatFilenameDate(startDate)}_to_${formatFilenameDate(endDate)}.pdf`
   doc.save(filename)
+}
+
+/**
+ * Generate a Rental History Excel workbook for the same date range / filter
+ * logic as the PDF. Date columns are written as real Excel dates so they sort
+ * and filter correctly; unparseable values fall back to the original text.
+ *
+ * @returns {number} count of rentals exported
+ */
+export function generateRentalSpreadsheet(allRentals, startDate, endDate) {
+  const filtered = filterRentalsByDateRange(allRentals, startDate, endDate)
+
+  const header = [
+    'Equipment',
+    'Vendor',
+    'Agreement #',
+    'ID #',
+    'Job',
+    'Date Out',
+    'Billed Thru',
+    'Date Returned',
+    'Status',
+    'Authorized By',
+    'Duration',
+    'Notes',
+  ]
+
+  const rows = filtered.map((r) => [
+    r.equipment || '',
+    r.vendor || '',
+    r.agreement_num || '',
+    r.id_num || '',
+    r.job || '',
+    toCellDate(r.date_out),
+    toCellDate(r.billed_thru),
+    toCellDate(r.date_returned),
+    r.date_returned ? 'Returned' : 'Active',
+    r.authorized_by || '',
+    r.duration || '',
+    r.notes || '',
+  ])
+
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows], { cellDates: true, dateNF: 'm/d/yyyy' })
+
+  ws['!cols'] = [
+    { wch: 30 }, // Equipment
+    { wch: 22 }, // Vendor
+    { wch: 14 }, // Agreement #
+    { wch: 12 }, // ID #
+    { wch: 18 }, // Job
+    { wch: 12 }, // Date Out
+    { wch: 12 }, // Billed Thru
+    { wch: 13 }, // Date Returned
+    { wch: 10 }, // Status
+    { wch: 16 }, // Authorized By
+    { wch: 12 }, // Duration
+    { wch: 50 }, // Notes
+  ]
+  if (rows.length > 0) {
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: header.length - 1 } }) }
+  }
+
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, 'Rental History')
+
+  const filename = `OE_Rental_History_${formatFilenameDate(startDate)}_to_${formatFilenameDate(endDate)}.xlsx`
+  XLSX.writeFile(wb, filename)
+
+  return rows.length
+}
+
+function toCellDate(str) {
+  if (!str) return ''
+  return parseRentalDate(str) || str
 }
 
 // ── Helpers ────────────────────────────────────────────
