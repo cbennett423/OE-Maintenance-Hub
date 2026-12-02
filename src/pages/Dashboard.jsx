@@ -24,7 +24,7 @@ import { useEquipment } from '../hooks/useEquipment'
 import { useWorkOrders } from '../hooks/useWorkOrders'
 import { useRentals } from '../hooks/useRentals'
 import { useInventory } from '../hooks/useInventory'
-import { computeServiceStatus, forecastIntervals, WARNING_THRESHOLD } from '../lib/serviceLogic'
+import { computeServiceStatus, intervalLabelFor, nextIntervalMark, WARNING_THRESHOLD } from '../lib/serviceLogic'
 
 export default function Dashboard() {
   const { equipment, loading: eqLoading } = useEquipment()
@@ -85,11 +85,11 @@ export default function Dashboard() {
   const upcomingService = useMemo(() => {
     return equipment
       .map((u) => {
-        const intervals = forecastIntervals(u.hours)
-        const nearest = intervals.reduce(
-          (min, i) => (i.hoursRemaining < min.hoursRemaining ? i : min),
-          intervals[0]
-        )
+        // Every service lands on a 250 mark; which interval it is depends on
+        // the largest interval that divides that mark (2000 > 1000 > 500 > 250).
+        const hours = Math.max(0, Math.floor(Number(u.hours) || 0))
+        const nextAt = nextIntervalMark(hours)
+        const nearest = { label: intervalLabelFor(nextAt), nextAt, hoursRemaining: nextAt - hours }
         return { unit: u, nearest }
       })
       .filter(({ nearest }) => nearest.hoursRemaining <= 200) // ~5 weeks at 40hrs/wk
