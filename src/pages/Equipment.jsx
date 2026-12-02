@@ -9,6 +9,7 @@ import { useEquipment } from '../hooks/useEquipment'
 import { useJobs } from '../hooks/useJobs'
 import { useAuth } from '../context/AuthContext'
 import { computeServiceStatus } from '../lib/serviceLogic'
+import { compareEquipment } from '../lib/equipmentOrder'
 
 const STATUS_FILTERS = [
   { value: 'all', label: 'All Statuses' },
@@ -103,10 +104,7 @@ export default function Equipment() {
       const bNorm = (b.site || '').toUpperCase().trim()
       const siteDiff = aNorm.localeCompare(bNorm)
       if (siteDiff !== 0) return siteDiff
-      const aOrder = a.sort_order ?? 9999
-      const bOrder = b.sort_order ?? 9999
-      if (aOrder !== bOrder) return aOrder - bOrder
-      return (a.label || '').localeCompare(b.label || '')
+      return compareEquipment(a, b)
     })
   }, [equipment, search, siteFilter, statusFilter])
 
